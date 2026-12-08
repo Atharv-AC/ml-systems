@@ -1,0 +1,307 @@
+<main>
+  <div class="doc-section" id="overview">
+    <div class="section-num">§ 01</div>
+    <h2>Frontend overview</h2>
+    <p>
+      ML Prediction Studio is a single-page <strong>React</strong> application
+      built with <strong>Vite</strong>. It renders the user interface,
+      validates form input, and communicates with two independently deployed
+      machine-learning services. It does not train, load, or execute any model
+      locally.
+    </p>
+    <ul>
+      <li><strong>React</strong> — component-driven UI and state management.</li>
+      <li><strong>Vite</strong> — development server, production build, and the same-origin house API proxy.</li>
+      <li><strong>React Router</strong> — client-side routes for prediction, insights, and documentation pages.</li>
+      <li><strong>Reusable components</strong> — shared forms, metrics, history, and result rendering.</li>
+      <li><strong>Centralized API services</strong> — one request client used by the car and house API modules.</li>
+      <li><strong>Recharts</strong> — charts for the car model insights dashboard.</li>
+      <li><strong>CSS design system</strong> — a single stylesheet with neutral, car (blue), and house (orange) themes driven by CSS variables.</li>
+    </ul>
+    <p>
+      No local Python environment, model artifact, virtual environment, or
+      database is required to run this frontend. The Python projects under
+      <code>services/</code> are deployed separately on Render and are not
+      started by <code>npm run dev</code>.
+    </p>
+  </div>
+
+  <div class="doc-section" id="architecture">
+    <div class="section-num">§ 02</div>
+    <h2>Application architecture</h2>
+    <p>
+      The browser talks to the car service directly. House requests use the
+      same-origin <code>/api/house</code> prefix, which Vite forwards to the
+      hosted house service during development and preview.
+    </p>
+    <div class="code-block"><pre>
+                  USER
+                    |
+                    v
+              REACT FRONTEND
+                    |
+          -----------------------
+          |                     |
+          v                     v
+     CAR PREDICTION        HOUSE PREDICTION
+          |                     |
+          v                     v
+      carApi.js             houseApi.js
+          |                     |
+          v                     v
+      apiClient.js          apiClient.js
+          |                     |
+          v                     v
+      CAR RENDER            VITE PROXY
+          |                     |
+          |                     v
+          |                 HOUSE RENDER
+          |                     |
+          v                     v
+      FASTAPI                 FASTAPI
+          |                     |
+          v                     v
+      CAR MODEL              HOUSE MODEL
+          |                     |
+          v                     v
+     JSON RESPONSE           JSON RESPONSE
+          |                     |
+          -----------+-----------
+                     |
+                     v
+              REACT RESULT UI</pre></div>
+    <p>
+      In production, an equivalent reverse proxy for
+      <code>/api/house/*</code> must be configured on the hosting platform —
+      the Vite proxy only exists during Vite development and preview.
+    </p>
+  </div>
+
+  <div class="doc-section" id="car-journey">
+    <div class="section-num">§ 03</div>
+    <h2>How car prediction works</h2>
+    <p>The exact frontend request journey for a car valuation:</p>
+    <ul>
+      <li>The user opens <code>/car</code>.</li>
+      <li>React renders the car prediction form with nine inputs.</li>
+      <li>Form values live in component state, initialized from configured defaults.</li>
+      <li>On submit, React validates required fields and configured numeric ranges.</li>
+      <li><code>predictCar(payload)</code> is called.</li>
+      <li>The centralized API client sends a POST request with a JSON body and a 120-second timeout.</li>
+      <li>The deployed Car FastAPI backend receives the request.</li>
+      <li>The trained Random Forest model generates a prediction.</li>
+      <li>The backend returns JSON containing the <code>Prediction</code> value.</li>
+      <li>React renders the actual returned prediction — nothing is calculated in the browser.</li>
+    </ul>
+    <div class="endpoint">
+      <span class="method">POST</span>
+      <code>https://car-price-ml-system.onrender.com/predict-car</code>
+    </div>
+    <p>Responsible modules:</p>
+    <ul>
+      <li><code>src/pages/Prediction.jsx</code> — form state, submission, loading, error, and result rendering.</li>
+      <li><code>src/components/FormField.jsx</code> — input and select rendering with range-only validation.</li>
+      <li><code>src/services/carApi.js</code> — car endpoint methods.</li>
+      <li><code>src/services/apiClient.js</code> — fetch, timeout, and error normalization.</li>
+      <li><code>src/components/PredictionResult.jsx</code> — the returned valuation display.</li>
+    </ul>
+  </div>
+
+  <div class="doc-section" id="house-journey">
+    <div class="section-num">§ 04</div>
+    <h2>How house prediction works</h2>
+    <p>
+      The house estimator follows the same journey through
+      <code>Prediction.jsx</code>, <code>houseApi.js</code>, and
+      <code>apiClient.js</code>, with one transport difference: requests are
+      sent to the same-origin path <code>/api/house/predict-house</code>, and
+      the Vite proxy forwards them to the hosted service.
+    </p>
+    <div class="endpoint">
+      <span class="method">POST</span>
+      <code>https://house-price-ml-system.onrender.com/predict-house</code>
+    </div>
+    <p>
+      The proxy exists because the deployed house service does not return CORS
+      headers on its error responses. Routing through the same origin lets the
+      browser surface the genuine upstream HTTP status — including HTTP 500 —
+      instead of an opaque network error. The proxy strips only the
+      <code>/api/house</code> prefix; it preserves methods, JSON bodies,
+      status codes, and response payloads, and never substitutes data.
+    </p>
+    <p>
+      The payload schema was verified against the deployed house website's own
+      prediction flow: categorical fields send <code>"yes"</code>/<code>"no"</code>
+      values — including <code>furnishingstatus</code>, where
+      <code>"yes"</code> means furnished and <code>"no"</code> means
+      semi-furnished. Sending the label text (for example
+      <code>"furnished"</code>) is rejected by the deployed service with
+      HTTP 500.
+    </p>
+    <p>Responsible modules:</p>
+    <ul>
+      <li><code>src/pages/Prediction.jsx</code> — shared prediction experience.</li>
+      <li><code>src/services/houseApi.js</code> — house endpoint methods.</li>
+      <li><code>src/services/apiClient.js</code> — shared request client.</li>
+      <li><code>vite.config.js</code> — the <code>/api/house</code> development and preview proxy.</li>
+    </ul>
+  </div>
+
+  <div class="doc-section" id="endpoints">
+    <div class="section-num">§ 05</div>
+    <h2>API endpoint reference</h2>
+    <p>
+      Car base URL: <code>https://car-price-ml-system.onrender.com</code><br>
+      House base URL: <code>https://house-price-ml-system.onrender.com</code>
+      (reached via <code>/api/house</code> in the browser).
+    </p>
+    <div class="endpoint"><span class="method">POST</span><code>/predict-car</code><span class="endpoint-desc">Car price inference</span></div>
+    <div class="endpoint"><span class="method">GET</span><code>/health</code><span class="endpoint-desc">Car service health</span></div>
+    <div class="endpoint"><span class="method">GET</span><code>/model-info-car</code><span class="endpoint-desc">Car model metadata</span></div>
+    <div class="endpoint"><span class="method">GET</span><code>/predictions-car</code><span class="endpoint-desc">Car prediction history</span></div>
+    <div class="endpoint"><span class="method">POST</span><code>/predict-house</code><span class="endpoint-desc">House price inference</span></div>
+    <div class="endpoint"><span class="method">GET</span><code>/health</code><span class="endpoint-desc">House service health</span></div>
+    <div class="endpoint"><span class="method">GET</span><code>/model-info</code><span class="endpoint-desc">House model metadata</span></div>
+  </div>
+
+  <div class="doc-section" id="response-handling">
+    <div class="section-num">§ 06</div>
+    <h2>API response handling</h2>
+    <ul>
+      <li>Payloads are serialized with <code>JSON.stringify</code> exactly as entered — no rounding or modification. Numeric fields are edited as raw text (<code>inputMode="decimal"</code>) and converted with <code>Number()</code> once, at submit time, so values like <code>1054</code> are never snapped or reformatted while typing.</li>
+      <li>Upstream HTTP status codes are preserved and included in error messages, for example <code>(HTTP 500)</code>.</li>
+      <li>FastAPI <code>detail</code> payloads — including field-level validation errors — are surfaced to the user.</li>
+      <li>Non-JSON error bodies are handled as plain text.</li>
+      <li>Requests time out after 120 seconds to accommodate Render cold starts.</li>
+      <li>Loading indicators remain active for the whole request and controls are always restored afterwards.</li>
+      <li>Retries are explicit user actions; prediction POST requests are never retried automatically, to avoid duplicate history records.</li>
+      <li>A prediction is displayed only when the response contains an actual <code>Prediction</code> value.</li>
+    </ul>
+    <p>
+      React never calculates or generates a machine-learning prediction
+      itself.
+    </p>
+  </div>
+
+  <div class="doc-section" id="metadata">
+    <div class="section-num">§ 07</div>
+    <h2>Model metadata and insights</h2>
+    <p>
+      The car model insights page fetches live metadata from
+      <code>GET /model-info-car</code>: model type, training report timestamp,
+      R² scores across splits, RMSE, MAE, and MAPE. Metric cards render only
+      returned values; absent metrics read "Not available" rather than zero.
+    </p>
+    <p>
+      Prediction history comes from <code>GET /predictions-car</code> and
+      supports fuel filtering, sorting, and expandable record details. The
+      feature-importance chart is a preserved static dataset from the original
+      project, labeled as such — it is not a live recalculation.
+    </p>
+  </div>
+
+  <div class="doc-section" id="structure">
+    <div class="section-num">§ 08</div>
+    <h2>Frontend folder structure</h2>
+    <div class="code-block"><pre>
+src/
+├── components/   shared UI: layout, forms, results, metrics, history
+├── pages/        Home, Prediction, ModelInsights, Documentation, guides
+├── services/     apiConfig, apiClient, carApi, houseApi
+├── hooks/        useResource — cached, deduplicated data loading
+├── styles/       global.css — design system and product themes
+├── utils/        form definitions, formatters
+├── App.jsx       route definitions
+└── main.jsx      React entry point</pre></div>
+    <ul>
+      <li><code>components/</code> — presentational and composite UI used across pages.</li>
+      <li><code>pages/</code> — route-level screens; the HTML guides are content archives rendered through an element allowlist.</li>
+      <li><code>services/</code> — the only layer that talks to the hosted APIs.</li>
+      <li><code>hooks/</code> — data fetching with session caching and explicit refresh.</li>
+      <li><code>styles/</code> — typography, layout, and the car/house theme variables.</li>
+      <li><code>utils/</code> — form field schemas (labels, ranges, options) and value formatting.</li>
+    </ul>
+  </div>
+
+  <div class="doc-section" id="add-field">
+    <div class="section-num">§ 09</div>
+    <h2>How to add a new input field</h2>
+    <ul>
+      <li>Add the field definition to the matching section in <code>src/utils/forms.js</code> — choose <code>numeric</code> or <code>choice</code>.</li>
+      <li>Pick an initial value that the deployed backend schema already accepts.</li>
+      <li>For numeric fields, set the permitted minimum and maximum; the frontend validates range only.</li>
+      <li>Rendering is automatic — <code>FormField.jsx</code> handles both input types.</li>
+      <li>The payload key is the field's <code>key</code>; confirm it matches the backend's expected field name exactly.</li>
+      <li>Verify compatibility with the existing backend schema — frontend fields must conform to what the deployed API already accepts.</li>
+      <li>Submit a real prediction and inspect the network request and the returned JSON.</li>
+    </ul>
+    <p>
+      Frontend-only changes must not depend on backend schema modifications.
+      If the API does not accept a field, the field does not belong in the
+      form.
+    </p>
+  </div>
+
+  <div class="doc-section" id="running">
+    <div class="section-num">§ 10</div>
+    <h2>How to run the frontend</h2>
+    <div class="code-block"><pre>
+cp .env.example .env   # API base URLs (no secrets)
+npm install
+npm run dev            # Vite only — http://localhost:5173
+npm run build          # production bundle → dist/
+npm run preview        # preview the build on port 4173</pre></div>
+    <p>
+      Both hosted API base URLs come from <code>VITE_</code> environment
+      variables in <code>.env</code>: <code>VITE_CAR_API_BASE_URL</code> and
+      <code>VITE_HOUSE_API_BASE_URL</code>. Vite exposes them to the browser
+      bundle and <code>vite.config.js</code> reads the same file for the
+      <code>/api/house</code> proxy target — a missing variable is a
+      configuration error, not a silent fallback.
+    </p>
+    <p>
+      <code>npm run dev</code> starts only the Vite development server. It does
+      not launch the local Python ML projects under <code>services/</code>,
+      any FastAPI process, or any database.
+    </p>
+    <p>
+      For production hosting, serve <code>index.html</code> for application
+      routes and configure a same-origin reverse proxy that forwards
+      <code>/api/house/*</code> to the hosted house service with the prefix
+      stripped — the Vite proxy is not present outside development and
+      preview.
+    </p>
+  </div>
+
+  <div class="doc-section" id="troubleshooting">
+    <div class="section-num">§ 11</div>
+    <h2>Troubleshooting</h2>
+    <ul>
+      <li><strong>Backend cold start</strong> — first Render requests can take up to two minutes; retry once the service wakes.</li>
+      <li><strong>HTTP 500</strong> — an internal error in the deployed service; the frontend reports it but cannot repair it.</li>
+      <li><strong>HTTP 422 / validation errors</strong> — the payload does not match the backend schema; check field names, types, and categorical values.</li>
+      <li><strong>CORS</strong> — direct cross-origin calls blocked by the browser; house requests use the same-origin proxy for this reason.</li>
+      <li><strong>Missing metadata</strong> — if a metadata endpoint fails, the panel shows the real error and a retry; no substitute values are shown.</li>
+      <li><strong>Network timeout</strong> — requests abort after 120 seconds; check connectivity and service availability.</li>
+      <li><strong>Port occupied</strong> — Vite selects the next free port; the terminal output shows the actual address.</li>
+      <li><strong>Incorrect API URL</strong> — defaults live in <code>src/services/apiConfig.js</code>; optional overrides use <code>VITE_</code> environment variables.</li>
+    </ul>
+    <p>
+      Not every failure is a frontend problem. Errors that originate in the
+      deployed Render services must be fixed in those deployments — React can
+      only report them accurately.
+    </p>
+  </div>
+
+  <div class="doc-section" id="principles">
+    <div class="section-num">§ 12</div>
+    <h2>Development principles</h2>
+    <ul>
+      <li>Real API data only — every displayed prediction and metric comes from a live response or a verified project dataset.</li>
+      <li>No mock predictions, fabricated metrics, or synthetic charts.</li>
+      <li>Frontend validation checks required fields and configured ranges only.</li>
+      <li>Backend validation remains authoritative — the frontend never duplicates Pydantic's rules.</li>
+      <li>React owns UI and API communication; Python/FastAPI owns ML inference.</li>
+    </ul>
+  </div>
+</main>

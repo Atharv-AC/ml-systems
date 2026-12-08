@@ -1,0 +1,12 @@
+node_modules/
+.env
+*.db
+*.joblib.tmp
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+.history/
+dist/
+test-results/
+playwright-report/
